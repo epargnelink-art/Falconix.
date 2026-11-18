@@ -1,45 +1,66 @@
+"use client";
 import Link from "next/link";
-import { LayoutDashboard, Building2, BookOpen, FileText, Clapperboard, Image as ImageIcon,
-  Film, Palette, Settings } from "lucide-react";
+import { useState } from "react";
+import { usePathname } from "next/navigation";
+import { Menu, X } from "lucide-react";
+import { NAV } from "@/lib/nav";
 
-const items = [
-  { label: "Dashboard", href: "/", icon: LayoutDashboard },
-  { label: "Departments", href: "/departments", icon: Building2, soon: true },
-  { label: "Lessons", href: "/lessons", icon: BookOpen, soon: true },
-  { label: "Script Studio", href: "/scripts", icon: FileText, soon: true },
-  { label: "Scene Studio", href: "/scenes", icon: Clapperboard, soon: true },
-  { label: "Media Library", href: "/media", icon: ImageIcon, soon: true },
-  { label: "Video Production", href: "/production", icon: Film, soon: true },
-  { label: "Brand Identity", href: "/brand", icon: Palette, soon: true },
-  { label: "Settings", href: "/settings", icon: Settings, soon: true },
-];
+function NavList({ onNavigate }: { onNavigate?: () => void }) {
+  const path = usePathname();
+  return (
+    <nav className="space-y-1">
+      {NAV.map(({ label, href, live }) => {
+        const active = href === "/" ? path === "/" : path.startsWith(href);
+        return live ? (
+          <Link key={label} href={href} onClick={onNavigate}
+            className={`block rounded-lg px-3 py-2 ${active ? "bg-slate-800 text-white" : "hover:bg-slate-800"}`}>
+            {label}
+          </Link>
+        ) : (
+          <div key={label} className="flex items-center rounded-lg px-3 py-2 text-slate-500">
+            <span className="flex-1">{label}</span>
+            <span className="rounded bg-slate-800 px-1.5 text-[10px] uppercase">Soon</span>
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
+function Brand() {
+  return (
+    <div className="flex items-center gap-3 px-2">
+      <img src="/branding/falconix-small.png" alt="Falconix" className="h-10 w-10 rounded-lg object-contain" />
+      <div>
+        <div className="font-semibold text-white">Falconix</div>
+        <div className="text-xs text-slate-400">Studio for Xom videos</div>
+      </div>
+    </div>
+  );
+}
 
 export default function Sidebar() {
+  const [open, setOpen] = useState(false);
   return (
-    <aside className="hidden w-64 shrink-0 flex-col bg-slate-900 p-4 text-slate-200 md:flex">
-      <div className="mb-8 flex items-center gap-3 px-2">
-        <img src="/branding/falconix-small.png" alt="Falconix" className="h-10 w-10 rounded-lg object-contain" />
-        <div>
-          <div className="font-semibold text-white">Falconix</div>
-          <div className="text-xs text-slate-400">Studio for Xom videos</div>
+    <>
+      <header className="fixed inset-x-0 top-0 z-30 flex items-center justify-between bg-slate-900 p-3 text-slate-200 md:hidden">
+        <Brand />
+        <button onClick={() => setOpen(true)} aria-label="Open menu"><Menu /></button>
+      </header>
+      {open && (
+        <div className="fixed inset-0 z-40 bg-slate-900/95 p-4 text-slate-200 md:hidden">
+          <div className="mb-6 flex items-center justify-between">
+            <Brand />
+            <button onClick={() => setOpen(false)} aria-label="Close menu"><X /></button>
+          </div>
+          <NavList onNavigate={() => setOpen(false)} />
         </div>
-      </div>
-      <nav className="space-y-1">
-        {items.map(({ label, href, icon: Icon, soon }) =>
-          soon ? (
-            <div key={label} className="flex items-center gap-3 rounded-lg px-3 py-2 text-slate-500">
-              <Icon size={18} /> <span className="flex-1">{label}</span>
-              <span className="rounded bg-slate-800 px-1.5 text-[10px] uppercase">Soon</span>
-            </div>
-          ) : (
-            <Link key={label} href={href}
-              className="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-slate-800">
-              <Icon size={18} /> {label}
-            </Link>
-          )
-        )}
-      </nav>
-      <div className="mt-auto px-2 text-xs italic text-slate-400">« Vivez l'anglais. »</div>
-    </aside>
+      )}
+      <aside className="hidden w-64 shrink-0 flex-col bg-slate-900 p-4 text-slate-200 md:flex">
+        <div className="mb-8"><Brand /></div>
+        <NavList />
+        <div className="mt-auto px-2 text-xs italic text-slate-400">« Vivez l'anglais. »</div>
+      </aside>
+    </>
   );
 }
