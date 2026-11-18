@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import LessonForm from "@/components/LessonForm";
@@ -15,23 +16,29 @@ async function Editor({ params }: { params: Promise<{ id: string }> }) {
   ]);
   if (!lesson.data) notFound();
   return (
-    <>
+    <div className="space-y-6">
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold">Edit lesson</h1>
+        <Link
+          href={`/lessons/${id}/script`}
+          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
+        >
+          Open Script Studio →
+        </Link>
+      </div>
       <LessonForm action={updateLesson} departments={deps.data ?? []} lesson={lesson.data} />
       <form action={deleteLesson} className="mt-4">
         <input type="hidden" name="id" value={id} />
         <button className="text-sm text-red-600 underline">Delete this lesson</button>
       </form>
-    </>
+    </div>
   );
 }
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Edit lesson</h1>
-      <Suspense fallback={<p className="text-slate-500">Loading…</p>}>
-        <Editor params={params} />
-      </Suspense>
-    </div>
+    <Suspense fallback={<p className="text-slate-500">Loading…</p>}>
+      <Editor params={params} />
+    </Suspense>
   );
 }
