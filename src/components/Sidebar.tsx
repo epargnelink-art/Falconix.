@@ -18,10 +18,10 @@ export default function Sidebar() {
   return (
     <aside className="hidden w-64 shrink-0 flex-col bg-slate-900 p-4 text-slate-200 md:flex">
       <div className="mb-8 flex items-center gap-3 px-2">
-        <img src="/branding/xom-logo.png" alt="Xom" className="h-9 w-auto rounded bg-white p-1" />
+        <img src="/branding/falconix-small.png" alt="Falconix" className="h-10 w-10 rounded-lg object-contain" />
         <div>
           <div className="font-semibold text-white">Falconix</div>
-          <div className="text-xs text-slate-400">Xom Coach Studio</div>
+          <div className="text-xs text-slate-400">Studio for Xom videos</div>
         </div>
       </div>
       <nav className="space-y-1">

@@ -24,7 +24,7 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
       <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-8 shadow">
-        <img src="/branding/xom-logo.png" alt="Xom" className="mx-auto h-14 w-auto" />
+        <img src="/branding/falconix-small.png" alt="Falconix" className="mx-auto h-16 w-16 object-contain" />
         <h1 className="text-center text-xl font-semibold text-slate-900">Falconix Studio</h1>
         <input className="w-full rounded-lg border border-slate-300 p-2.5 text-slate-900" type="email"
           placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
