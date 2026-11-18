@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import LessonForm from "@/components/LessonForm";
 import { updateLesson, deleteLesson } from "../actions";
+import { FileText, Clapperboard } from "lucide-react";
 
 export const instant = false;
 
@@ -17,14 +18,16 @@ async function Editor({ params }: { params: Promise<{ id: string }> }) {
   if (!lesson.data) notFound();
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-bold">Edit lesson</h1>
-        <Link
-          href={`/lessons/${id}/script`}
-          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
-        >
-          Open Script Studio →
-        </Link>
+        <div className="flex gap-2">
+          <Link href={`/lessons/${id}/script`} className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+            <FileText size={16} /> Script Studio
+          </Link>
+          <Link href={`/lessons/${id}/scenes`} className="flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition-colors">
+            <Clapperboard size={16} /> Scene Studio
+          </Link>
+        </div>
       </div>
       <LessonForm action={updateLesson} departments={deps.data ?? []} lesson={lesson.data} />
       <form action={deleteLesson} className="mt-4">
