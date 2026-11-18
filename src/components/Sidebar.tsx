@@ -1,19 +1,33 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { NAV } from "@/lib/nav";
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
-  const path = usePathname();
+  const pathname = usePathname();
+  const [path, setPath] = useState<string | null>(null);
+
+  // Only read the router path after mount so static prerender never calls the hook
+  useEffect(() => {
+    setPath(pathname);
+  }, [pathname]);
+
   return (
     <nav className="space-y-1">
       {NAV.map(({ label, href, live }) => {
-        const active = href === "/" ? path === "/" : path.startsWith(href);
+        const active =
+          path !== null && (href === "/" ? path === "/" : path.startsWith(href));
         return live ? (
-          <Link key={label} href={href} onClick={onNavigate}
-            className={`block rounded-lg px-3 py-2 ${active ? "bg-slate-800 text-white" : "hover:bg-slate-800"}`}>
+          <Link
+            key={label}
+            href={href}
+            onClick={onNavigate}
+            className={`block rounded-lg px-3 py-2 ${
+              active ? "bg-slate-800 text-white" : "hover:bg-slate-800"
+            }`}
+          >
             {label}
           </Link>
         ) : (
@@ -30,7 +44,11 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
 function Brand() {
   return (
     <div className="flex items-center gap-3 px-2">
-      <img src="/branding/falconix-small.png" alt="Falconix" className="h-10 w-10 rounded-lg object-contain" />
+      <img
+        src="/branding/falconix-small.png"
+        alt="Falconix"
+        className="h-10 w-10 rounded-lg object-contain"
+      />
       <div>
         <div className="font-semibold text-white">Falconix</div>
         <div className="text-xs text-slate-400">Studio for Xom videos</div>
@@ -45,19 +63,25 @@ export default function Sidebar() {
     <>
       <header className="fixed inset-x-0 top-0 z-30 flex items-center justify-between bg-slate-900 p-3 text-slate-200 md:hidden">
         <Brand />
-        <button onClick={() => setOpen(true)} aria-label="Open menu"><Menu /></button>
+        <button onClick={() => setOpen(true)} aria-label="Open menu">
+          <Menu />
+        </button>
       </header>
       {open && (
         <div className="fixed inset-0 z-40 bg-slate-900/95 p-4 text-slate-200 md:hidden">
           <div className="mb-6 flex items-center justify-between">
             <Brand />
-            <button onClick={() => setOpen(false)} aria-label="Close menu"><X /></button>
+            <button onClick={() => setOpen(false)} aria-label="Close menu">
+              <X />
+            </button>
           </div>
           <NavList onNavigate={() => setOpen(false)} />
         </div>
       )}
       <aside className="hidden w-64 shrink-0 flex-col bg-slate-900 p-4 text-slate-200 md:flex">
-        <div className="mb-8"><Brand /></div>
+        <div className="mb-8">
+          <Brand />
+        </div>
         <NavList />
         <div className="mt-auto px-2 text-xs italic text-slate-400">« Vivez l'anglais. »</div>
       </aside>
