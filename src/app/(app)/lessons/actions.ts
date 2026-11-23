@@ -45,3 +45,37 @@ export async function deleteLesson(fd: FormData) {
   revalidatePath("/lessons");
   redirect("/lessons");
 }
+
+export async function createVideo(fd: FormData) {
+  const supabase = await createClient();
+  const department_id = z.string().uuid().parse(fd.get("department_id"));
+  const target_duration = z.coerce
+    .number()
+    .int()
+    .refine((v) => v === 5 || v === 10, "Duration must be 5 or 10")
+    .parse(fd.get("target_duration"));
+  const { data: dept } = await supabase
+    .from("departments")
+    .select("name")
+    .eq("id", department_id)
+    .single();
+  const title = `${dept?.name ?? "English"} - ${new Date().toISOString().slice(0, 10)}`;
+  const { data, error } = await supabase
+    .from("lessons")
+    .insert({
+      department_id,
+      title,
+      description: "",
+      audience: "",
+      category: "",
+      level: "intermediate",
+      language: "bilingual",
+      target_duration,
+      status: "draft",
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  revalidatePath("/lessons");
+  redirect(`/lessons/${data.id}`);
+}
