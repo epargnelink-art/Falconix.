@@ -16,7 +16,7 @@ export default function ScriptEditor({
   const [saved, setSaved] = useState(false);
 
   const wordCount = useMemo(() => {
-    const text = Object.values(data).join(" ");
+    const text = SCRIPT_SECTIONS.filter((s) => s.spoken).map((s) => String(data[s.key] || "")).join(" ");
     return text.trim().split(/\s+/).filter(Boolean).length;
   }, [data]);
 

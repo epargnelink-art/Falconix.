@@ -1,6 +1,8 @@
+import { connection } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function DashboardContent() {
+  await connection();
   const supabase = await createClient();
   const [deps, lessons, exportsRes] = await Promise.all([
     supabase.from("departments").select("id,name,slug,description").order("position"),
