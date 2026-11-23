@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { NAV } from "@/lib/nav";
+import EngineStatus from "@/components/EngineStatus";
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
@@ -83,7 +84,8 @@ export default function Sidebar() {
           <Brand />
         </div>
         <NavList />
-        <div className="mt-auto px-2 text-xs italic text-slate-400">« Vivez l'anglais. »</div>
+        <div className="mt-auto"><EngineStatus /></div>
+        <div className="px-2 text-xs italic text-slate-400">« Vivez l'anglais. »</div>
       </aside>
     </>
   );
