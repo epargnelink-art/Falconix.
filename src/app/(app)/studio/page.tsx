@@ -214,11 +214,11 @@ export default function StudioPage() {
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm text-slate-600">
             API key {settings?.has_key && <span className="text-emerald-600">(saved)</span>}
-            <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={settings?.has_key ? "leave empty to keep the saved key" : "paste your key"} className={field} autoComplete="off" />
+            <input type="text" name="falconix_eleven_key" data-lpignore="true" data-1p-ignore="true" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={settings?.has_key ? "leave empty to keep the saved key" : "paste your key"} className={field + " [-webkit-text-security:disc]"} autoComplete="off" />
           </label>
           <label className="block text-sm text-slate-600">
             Voice ID
-            <input value={voiceId} onChange={(e) => setVoiceId(e.target.value)} className={field} autoComplete="off" />
+            <input name="falconix_voice_id" data-lpignore="true" data-1p-ignore="true" value={voiceId} onChange={(e) => setVoiceId(e.target.value)} className={field} autoComplete="off" />
           </label>
           <label className="block text-sm text-slate-600 sm:col-span-2">
             Model ID

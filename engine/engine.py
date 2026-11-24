@@ -340,8 +340,8 @@ class Handler(BaseHTTPRequestHandler):
         cfg = load_json(CONFIG, {})
         key = str(d.get("api_key", "")).strip()
         if key:
-            if len(key) > 200 or re.search(r"\s", key):
-                raise BadRequest("API key looks invalid")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{20,200}", key):
+                raise BadRequest("That does not look like an ElevenLabs API key")
             cfg["elevenlabs_api_key"] = key
         vid = str(d.get("voice_id", cfg.get("voice_id", ""))).strip()
         if vid and not re.fullmatch(r"[A-Za-z0-9]{10,40}", vid):
