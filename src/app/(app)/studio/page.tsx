@@ -99,6 +99,8 @@ export default function StudioPage() {
   const [voiceId, setVoiceId] = useState("");
   const [modelId, setModelId] = useState("eleven_multilingual_v2");
   const [saveMsg, setSaveMsg] = useState("");
+  const [heygenKey, setHeygenKey] = useState("");
+  const [heygenAvatar, setHeygenAvatar] = useState("");
   const [testText, setTestText] = useState("Hello everybody! Je suis Francis Dabou, your English coach from Xom.");
   const [testMsg, setTestMsg] = useState("");
   const [testing, setTesting] = useState(false);
@@ -138,7 +140,7 @@ export default function StudioPage() {
       const s = await api<Settings>("/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: apiKey, voice_id: voiceId, model_id: modelId }),
+        body: JSON.stringify({ api_key: apiKey, voice_id: voiceId, model_id: modelId, heygen_key: heygenKey, heygen_avatar: heygenAvatar }),
       });
       setSettings(s);
       setApiKey("");
@@ -226,7 +228,16 @@ export default function StudioPage() {
           </label>
         </div>
         <div className="mt-3 flex items-center gap-3">
-          <button className={button} disabled={off} onClick={saveSettings}>Save</button>
+          
+          <label className="block text-sm text-slate-600 sm:col-span-2">
+            HeyGen API Key (for Video Avatar)
+            <input type="password" value={heygenKey} onChange={(e) => setHeygenKey(e.target.value)} className={field} />
+          </label>
+          <label className="block text-sm text-slate-600 sm:col-span-2">
+            HeyGen Avatar ID
+            <input type="text" value={heygenAvatar} onChange={(e) => setHeygenAvatar(e.target.value)} className={field} />
+          </label>
+<button className={button} disabled={off} onClick={saveSettings}>Save</button>
           {saveMsg && <span className="text-sm text-slate-600">{saveMsg}</span>}
         </div>
         <hr className="my-4" />
