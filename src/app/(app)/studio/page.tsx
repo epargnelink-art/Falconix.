@@ -135,7 +135,7 @@ export default function StudioPage() {
   async function saveSettings() {
     setSaveMsg("Saving...");
     try {
-      const s = await api<Settings>("/api/save-keys", {
+      const s = await api<Settings>("/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ api_key: apiKey, voice_id: voiceId, model_id: modelId }),
