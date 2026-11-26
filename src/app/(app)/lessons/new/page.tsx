@@ -1,14 +1,24 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
 import { createVideo } from "../actions";
 
 const card = "rounded-xl border border-slate-300 bg-white p-4 font-medium text-slate-900 peer-checked:border-slate-900 peer-checked:ring-2 peer-checked:ring-slate-900";
 
 export default function Page() {
   const router = useRouter();
+  const [departments, setDepartments] = useState<{id: string, name: string}[]>([]);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState("");
+
+  // Fetch the REAL database IDs for the domains
+  useEffect(() => {
+    const supabase = createClient();
+    supabase.from("departments").select("id, name").order("position").then(({ data }) => {
+      if (data) setDepartments(data);
+    });
+  }, []);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -16,22 +26,18 @@ export default function Page() {
     setStatus("Fetching latest research...");
 
     const fd = new FormData(e.currentTarget);
-    const domainName = fd.get("department_id") as string; 
-    // We need the actual name for the feed, so we'll just pass the ID and let the form handle it, 
-    // but for now, let's just map it roughly or send the department name from the DOM.
-    // Better: The radio button value should be the name, but we need the UUID. 
-    // Let's just use the label text for research.
+    const deptId = fd.get("department_id") as string;
     
-    const selectedRadio = document.querySelector('input[name="department_id"]:checked') as HTMLInputElement;
-    const labelDiv = selectedRadio.nextElementSibling as HTMLElement;
-    const domainNameClean = labelDiv.innerText.replace("English for ", "").replace("Academic ", "").replace("General ", "");
+    // Find the domain name for the research engine
+    const dept = departments.find(d => d.id === deptId);
+    const domainNameClean = dept ? dept.name.replace("English for ", "").replace("Academic ", "").replace("General ", "") : "General";
 
     let researchText = "";
     try {
       const res = await fetch("http://127.0.0.1:8765/api/research", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain: domainNameClean || "General" })
+        body: JSON.stringify({ domain: domainNameClean })
       });
       const rData = await res.json();
       if (rData.articles) {
@@ -44,7 +50,7 @@ export default function Page() {
 
     setStatus("Generating lesson...");
     fd.append("description", researchText);
-    fd.append("title", `${selectedRadio.nextElementSibling?.textContent} - ${new Date().toISOString().slice(0, 10)}`);
+    fd.append("title", `${dept?.name || "Lesson"} - ${new Date().toISOString().slice(0, 10)}`);
     fd.append("level", "intermediate");
     fd.append("language", "bilingual");
     fd.append("status", "draft");
@@ -66,10 +72,10 @@ export default function Page() {
         <section>
           <h2 className="mb-3 text-lg font-semibold">Step 1 - Select a domain</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            {["English for Medicine", "English for Technology", "English for Business", "English for Travel", "Academic English", "General English"].map((d, i) => (
-              <label key={d} className="cursor-pointer">
-                <input type="radio" name="department_id" value={d} defaultChecked={i === 0} className="peer sr-only" />
-                <div className={card}>{d}</div>
+            {departments.map((d, i) => (
+              <label key={d.id} className="cursor-pointer">
+                <input type="radio" name="department_id" value={d.id} defaultChecked={i === 0} className="peer sr-only" />
+                <div className={card}>{d.name}</div>
               </label>
             ))}
           </div>
@@ -91,7 +97,7 @@ export default function Page() {
 
         <section>
           <h2 className="mb-3 text-lg font-semibold">Step 3 - Generate</h2>
-          <button disabled={loading} className="rounded-lg bg-slate-900 px-6 py-3 font-semibold text-white disabled:opacity-50">
+          <button disabled={loading || departments.length === 0} className="rounded-lg bg-slate-900 px-6 py-3 font-semibold text-white disabled:opacity-50">
             {loading ? status : "GENERATE VIDEO"}
           </button>
         </section>
