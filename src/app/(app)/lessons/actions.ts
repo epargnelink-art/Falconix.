@@ -24,6 +24,21 @@ function parse(fd: FormData) {
 
 export async function createLesson(fd: FormData) {
   const supabase = await createClient();
+  let researchText = "";
+  try {
+    const res = await fetch("http://127.0.0.1:8765/api/research", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ domain: dept?.name?.replace("English for ", "") || "General" })
+    });
+    const rData = await res.json();
+    if (rData.articles) {
+      researchText = rData.articles.map((a: any) => `[${a.published}] ${a.title}\n${a.summary}\nSource: ${a.link}`).join("\n\n");
+    }
+  } catch (e) {
+    console.log("Research engine offline or failed.", e);
+  }
+
   const { data, error } = await supabase.from("lessons").insert(parse(fd)).select("id").single();
   if (error) throw new Error(error.message);
   revalidatePath("/lessons");
@@ -60,12 +75,27 @@ export async function createVideo(fd: FormData) {
     .eq("id", department_id)
     .single();
   const title = `${dept?.name ?? "English"} - ${new Date().toISOString().slice(0, 10)}`;
+  let researchText = "";
+  try {
+    const res = await fetch("http://127.0.0.1:8765/api/research", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ domain: dept?.name?.replace("English for ", "") || "General" })
+    });
+    const rData = await res.json();
+    if (rData.articles) {
+      researchText = rData.articles.map((a: any) => `[${a.published}] ${a.title}\n${a.summary}\nSource: ${a.link}`).join("\n\n");
+    }
+  } catch (e) {
+    console.log("Research engine offline or failed.", e);
+  }
+
   const { data, error } = await supabase
     .from("lessons")
     .insert({
       department_id,
       title,
-      description: "",
+      description: researchText,
       audience: "",
       category: "",
       level: "intermediate",
