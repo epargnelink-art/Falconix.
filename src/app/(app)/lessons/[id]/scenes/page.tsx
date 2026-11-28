@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { addScene } from "./actions";
 import SceneCard from "@/components/SceneEditor";
+import GenerateButton from "@/components/GenerateButton";
 import { ArrowLeft, Clapperboard, Plus } from "lucide-react";
 
 export const instant = false;
@@ -13,7 +14,7 @@ async function SceneList({ params }: { params: Promise<{ id: string }> }) {
   const supabase = await createClient();
   
   const [lessonRes, scenesRes] = await Promise.all([
-    supabase.from("lessons").select("title").eq("id", id).maybeSingle(),
+    supabase.from("lessons").select("title, description").eq("id", id).maybeSingle(),
     supabase.from("lesson_scenes").select("*").eq("lesson_id", id).order("position")
   ]);
 
@@ -46,6 +47,11 @@ async function SceneList({ params }: { params: Promise<{ id: string }> }) {
             <div className="text-xs text-slate-400 uppercase tracking-wider">Total Video Time</div>
           </div>
         </div>
+        
+        <GenerateButton 
+          text={lessonRes.data.description || ""} 
+          title={lessonRes.data.title} 
+        />
       </div>
 
       <div className="space-y-3">
@@ -68,7 +74,7 @@ async function SceneList({ params }: { params: Promise<{ id: string }> }) {
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<p className="text-slate-500 p-6">Loading scenes…</p>}>
+    <Suspense fallback={<p className="text-slate-500 p-6">Loading scenes&#8230;</p>}>
       <SceneList params={params} />
     </Suspense>
   );

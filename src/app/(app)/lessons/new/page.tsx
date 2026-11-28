@@ -12,7 +12,6 @@ export default function Page() {
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState("");
 
-  // Fetch the REAL database IDs for the domains
   useEffect(() => {
     const supabase = createClient();
     supabase.from("departments").select("id, name").order("position").then(({ data }) => {
@@ -23,33 +22,12 @@ export default function Page() {
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
-    setStatus("Fetching latest research...");
+    setStatus("Saving lesson...");
 
     const fd = new FormData(e.currentTarget);
     const deptId = fd.get("department_id") as string;
-    
-    // Find the domain name for the research engine
     const dept = departments.find(d => d.id === deptId);
-    const domainNameClean = dept ? dept.name.replace("English for ", "").replace("Academic ", "").replace("General ", "") : "General";
 
-    let researchText = "";
-    try {
-      const res = await fetch("http://127.0.0.1:8765/api/research", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain: domainNameClean })
-      });
-      const rData = await res.json();
-      if (rData.articles) {
-        researchText = rData.articles.map((a: any) => `[${a.published}] ${a.title}\n${a.summary}\nSource: ${a.link}`).join("\n\n");
-      }
-    } catch (err) {
-      console.log("Research engine offline.", err);
-      researchText = "Research engine offline. Please write manually.";
-    }
-
-    setStatus("Generating lesson...");
-    fd.append("description", researchText);
     fd.append("title", `${dept?.name || "Lesson"} - ${new Date().toISOString().slice(0, 10)}`);
     fd.append("level", "intermediate");
     fd.append("language", "bilingual");
@@ -69,6 +47,7 @@ export default function Page() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Create video</h1>
       <form onSubmit={onSubmit} className="max-w-3xl space-y-8">
+        
         <section>
           <h2 className="mb-3 text-lg font-semibold">Step 1 - Select a domain</h2>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -96,7 +75,16 @@ export default function Page() {
         </section>
 
         <section>
-          <h2 className="mb-3 text-lg font-semibold">Step 3 - Generate</h2>
+          <h2 className="mb-3 text-lg font-semibold">Step 3 - Paste your lesson</h2>
+          <textarea 
+            name="description" 
+            required
+            placeholder="Paste your manually written lesson text here..."
+            className="h-64 w-full rounded-xl border border-slate-300 p-4 font-mono text-sm focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+          />
+        </section>
+
+        <section>
           <button disabled={loading || departments.length === 0} className="rounded-lg bg-slate-900 px-6 py-3 font-semibold text-white disabled:opacity-50">
             {loading ? status : "GENERATE VIDEO"}
           </button>

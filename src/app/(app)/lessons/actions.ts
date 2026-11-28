@@ -64,5 +64,5 @@ export async function createVideo(fd: FormData) {
   
   if (error) throw new Error(error.message);
   revalidatePath("/lessons");
-  redirect(`/lessons/${data.id}`);
+  redirect(`/lessons/${data.id}/produce`);
 }
