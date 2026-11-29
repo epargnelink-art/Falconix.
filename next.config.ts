@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   experimental: {
     serverActions: {
-      allowedOrigins: ["*.app.github.dev", "localhost:3000"],
+      allowedOrigins: ["*.app.github.dev", "localhost:3000", "localhost:3001"],
     },
   },
   partialPrefetching: true,

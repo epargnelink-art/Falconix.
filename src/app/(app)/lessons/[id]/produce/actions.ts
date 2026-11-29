@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { estimateDuration, splitIntoSegments, toSpeech } from "@/lib/production/segment";
 import { getVoiceProvider } from "@/lib/production/providers/voice";
 import { getAvatarProvider, type AvatarConfig } from "@/lib/production/providers/avatar";
-import type { ActionResult, ProductionState } from "@/lib/production/types";
+import { CUES, type ActionResult, type ProductionState } from "@/lib/production/types";
 
 type SB = Awaited<ReturnType<typeof createClient>>;
 
@@ -40,11 +40,21 @@ function avatarConfig(dept: { name: string; visual_settings: any } | null): Avat
   return { avatarId: String(vs.heygen_avatar_id), avatarType: vs.heygen_avatar_type === "avatar" ? "avatar" : "talking_photo" };
 }
 
+// Looks up a registered brand asset by its role (brand_assets.metadata.role) and signs a URL for it.
+async function brandAssetUrl(sb: SB, role: string): Promise<string | null> {
+  const { data: row } = await sb.from("brand_assets").select("storage_path,metadata").filter("metadata->>role", "eq", role).maybeSingle();
+  if (!row) return null;
+  const bucket = (row as any).metadata?.bucket ?? "branding";
+  const { data } = await sb.storage.from(bucket).createSignedUrl((row as any).storage_path, 3600);
+  return data?.signedUrl ?? null;
+}
+
 export async function getProductionState(lessonId: string) {
   return wrap<ProductionState>(async (sb) => {
     const { lesson, dept } = await loadLesson(sb, lessonId);
     const { data: rows, error } = await sb.from("lesson_scenes").select("*").eq("lesson_id", lessonId).order("position");
     if (error) throw new Error(error.message);
+    const boardUrl = await brandAssetUrl(sb, "xom_teaching_board");
     const scenes = await Promise.all(
       (rows ?? []).map(async (r: any) => {
         let videoUrl: string | null = null;
@@ -52,13 +62,34 @@ export async function getProductionState(lessonId: string) {
           const { data } = await sb.storage.from("exports").createSignedUrl(r.video_path, 3600);
           videoUrl = data?.signedUrl ?? null;
         }
-        return { id: r.id, position: r.position, title: r.title, narration: r.narration, status: r.status ?? "pending", error_message: r.error_message ?? null, videoUrl };
+        let audioUrl: string | null = null;
+        if (r.mode === "board" && r.status === "done" && r.audio_asset_id) {
+          const { data: a } = await sb.from("media_assets").select("bucket,storage_path").eq("id", r.audio_asset_id).single();
+          if (a) {
+            const { data } = await sb.storage.from((a as any).bucket).createSignedUrl((a as any).storage_path, 3600);
+            audioUrl = data?.signedUrl ?? null;
+          }
+        }
+        return {
+          id: r.id,
+          position: r.position,
+          title: r.title,
+          narration: r.narration,
+          status: r.status ?? "pending",
+          error_message: r.error_message ?? null,
+          videoUrl,
+          mode: r.mode === "board" ? ("board" as const) : ("avatar" as const),
+          cue: r.cue ?? null,
+          seconds: Number(r.duration) || 0,
+          audioUrl,
+        };
       })
     );
     return {
       lesson: { id: lesson.id, title: lesson.title, description: lesson.description, target_duration: lesson.target_duration, department: dept?.name ?? "" },
       avatarConfigured: !!avatarConfig(dept),
       estimate: estimateDuration(lesson.description, lesson.target_duration),
+      boardUrl,
       scenes,
     };
   });
@@ -92,6 +123,18 @@ export async function prepareScenes(lessonId: string) {
   });
 }
 
+// Sets how a scene is produced. "board" scenes only get a voice track and never call HeyGen.
+export async function setSceneMode(sceneId: string, mode: string, cue: string) {
+  return wrap<null>(async (sb) => {
+    if (mode !== "avatar" && mode !== "board") throw new Error("Unknown mode.");
+    if (!CUES.some((c) => c.value === cue)) throw new Error("Unknown cue.");
+    const scene = await loadScene(sb, sceneId);
+    if ((scene.status ?? "pending") !== "pending") throw new Error("The mode can only be changed before the scene is produced.");
+    await setScene(sb, sceneId, { mode, cue: cue || null });
+    return null;
+  });
+}
+
 export async function voiceScene(sceneId: string) {
   return wrap<null>(async (sb) => {
     const scene = await loadScene(sb, sceneId);
@@ -107,7 +150,8 @@ export async function voiceScene(sceneId: string) {
         .select("id")
         .single();
       if (error || !asset) throw new Error(error?.message ?? "Could not save audio record");
-      await setScene(sb, sceneId, { audio_asset_id: asset.id, status: "voiced", error_message: null });
+      // Board scenes are complete once the voice exists: no HeyGen call.
+      await setScene(sb, sceneId, { audio_asset_id: asset.id, status: scene.mode === "board" ? "done" : "voiced", error_message: null });
       return null;
     } catch (e: any) {
       await setScene(sb, sceneId, { status: "error", error_message: `Voice: ${e.message}` }).catch(() => {});
@@ -120,6 +164,7 @@ export async function startScene(sceneId: string) {
   return wrap<null>(async (sb) => {
     const scene = await loadScene(sb, sceneId);
     try {
+      if (scene.mode === "board") throw new Error("Board scenes do not use HeyGen.");
       const { lesson, dept } = await loadLesson(sb, scene.lesson_id);
       const avatar = avatarConfig(dept);
       if (!avatar) throw new Error(`No HeyGen avatar ID set for "${dept?.name ?? lesson.title}". Add it in departments.visual_settings.`);
