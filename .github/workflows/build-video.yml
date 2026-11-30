@@ -1,0 +1,38 @@
+name: Build final video
+on:
+  workflow_dispatch:
+    inputs:
+      lesson_id:
+        required: true
+      format:
+        default: landscape
+      intro:
+        default: "false"
+      outro:
+        default: "false"
+      missing_image:
+        default: board
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: node scripts/build-video.mjs
+        env:
+          LESSON_ID: ${{ inputs.lesson_id }}
+          FORMAT: ${{ inputs.format }}
+          INTRO: ${{ inputs.intro }}
+          OUTRO: ${{ inputs.outro }}
+          MISSING_IMAGE: ${{ inputs.missing_image }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
