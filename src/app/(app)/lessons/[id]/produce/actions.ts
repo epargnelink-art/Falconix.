@@ -82,6 +82,7 @@ export async function getProductionState(lessonId: string) {
           cue: r.cue ?? null,
           seconds: Number(r.duration) || 0,
           audioUrl,
+          imageUrl: r.image_path ? (await sb.storage.from("media").createSignedUrl(r.image_path, 3600)).data?.signedUrl ?? null : null,
         };
       })
     );
@@ -217,6 +218,27 @@ export async function saveScene(sceneId: string) {
 export async function resetScene(sceneId: string) {
   return wrap<null>(async (sb) => {
     await setScene(sb, sceneId, { status: "pending", provider_job_id: null, video_path: null, error_message: null });
+    return null;
+  });
+}
+export async function searchImages(q: string) {
+  return wrap<import("@/lib/production/pixabay").PixabayHit[]>(async () => {
+    const { searchPixabay } = await import("@/lib/production/pixabay");
+    if (!q.trim()) throw new Error("Type a keyword first.");
+    return searchPixabay(q.trim());
+  });
+}
+
+export async function chooseImage(sceneId: string, url: string) {
+  return wrap<null>(async (sb) => {
+    const { downloadImage } = await import("@/lib/production/pixabay");
+    const scene = await loadScene(sb, sceneId);
+    const img = await downloadImage(url);
+    const ext = img.type.includes("png") ? "png" : "jpg";
+    const path = `lessons/${scene.lesson_id}/scene-${scene.position}-image-${Date.now()}.${ext}`;
+    const up = await sb.storage.from("media").upload(path, img.buf, { contentType: img.type, upsert: true });
+    if (up.error) throw new Error(`Storage: ${up.error.message}`);
+    await setScene(sb, sceneId, { image_path: path });
     return null;
   });
 }

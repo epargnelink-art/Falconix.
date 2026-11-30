@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import ImagePicker from "./ImagePicker";
 import { splitIntoSegments } from "@/lib/production/segment";
 import { CUES, COST_PER_SECOND, type ActionResult, type ProductionState, type SceneRow } from "@/lib/production/types";
 import { getProductionState, prepareScenes, setSceneMode, voiceScene, startScene, pollScene, saveScene, resetScene } from "./actions";
@@ -226,6 +227,7 @@ export default function Page() {
                 )}
                 {s.status !== "pending" && s.cue && <p className="mt-2 text-xs text-slate-500">Cue: {cueLabel(s.cue)} (assign the matching asset in your editor)</p>}
 
+                {s.mode === "board" && s.status === "pending" && <ImagePicker sceneId={s.id} current={s.imageUrl} onDone={load} />}
                 {s.error_message && <p className="mt-2 text-sm text-red-700">{s.error_message}</p>}
 
                 {s.mode === "avatar" && s.videoUrl && (

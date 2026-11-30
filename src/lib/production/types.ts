@@ -24,6 +24,7 @@ export interface SceneRow {
   cue: string | null;
   seconds: number;
   audioUrl: string | null;
+  imageUrl: string | null;
 }
 
 export interface ProductionState {
