@@ -114,6 +114,7 @@ export async function prepareScenes(lessonId: string) {
         visual_description: "",
         duration: Math.max(1, Math.round(words / 2.5)),
         position: i + 1,
+        mode: "board",
         status: "pending",
       };
     });

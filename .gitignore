@@ -44,3 +44,6 @@ __pycache__/
 engine/config.json
 engine/data/
 engine/engine.log*
+
+# Local Netlify folder
+.netlify
