@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import ImagePicker from "./ImagePicker";
+import FinalPanel from "./FinalPanel";
 import { splitIntoSegments } from "@/lib/production/segment";
 import { CUES, COST_PER_SECOND, type ActionResult, type ProductionState, type SceneRow } from "@/lib/production/types";
 import { getProductionState, prepareScenes, setSceneMode, voiceScene, startScene, pollScene, saveScene, resetScene } from "./actions";
@@ -266,6 +267,7 @@ export default function Page() {
         </section>
       )}
 
+      {total > 0 && done === total && <FinalPanel lessonId={id} onChanged={load} />}
       {error && <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
       <div className="flex gap-3">

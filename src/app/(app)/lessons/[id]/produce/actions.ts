@@ -242,3 +242,61 @@ export async function chooseImage(sceneId: string, url: string) {
     return null;
   });
 }
+
+export async function startFinalBuild(lessonId: string, format: string, intro: boolean, outro: boolean, missingImage: string) {
+  return wrap<null>(async (sb) => {
+    const token = process.env.GITHUB_DISPATCH_TOKEN;
+    if (!token) throw new Error("GITHUB_DISPATCH_TOKEN is missing on the server.");
+    if (format !== "landscape" && format !== "vertical") throw new Error("Unknown format.");
+    if (missingImage !== "board" && missingImage !== "stop") throw new Error("Unknown option.");
+    await loadLesson(sb, lessonId);
+    const { error } = await sb.from("lessons").update({ final_status: "building", final_error: null }).eq("id", lessonId);
+    if (error) throw new Error(error.message);
+    const res = await fetch("https://api.github.com/repos/epargnelink-art/Falconix./actions/workflows/build-video.yml/dispatches", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+      body: JSON.stringify({ ref: "main", inputs: { lesson_id: lessonId, format, intro: String(intro), outro: String(outro), missing_image: missingImage } }),
+    });
+    if (!res.ok) {
+      await sb.from("lessons").update({ final_status: "error", final_error: `GitHub dispatch failed (${res.status})` }).eq("id", lessonId);
+      throw new Error(`GitHub dispatch failed (${res.status})`);
+    }
+    return null;
+  });
+}
+
+export async function getFinalState(lessonId: string) {
+  return wrap<{ status: string | null; error: string | null; url: string | null }>(async (sb) => {
+    const { data, error } = await sb.from("lessons").select("final_status,final_error,final_video_key").eq("id", lessonId).single();
+    if (error || !data) throw new Error(error?.message ?? "Lesson not found");
+    let url: string | null = null;
+    if (data.final_status === "done" && data.final_video_key) {
+      const { r2DownloadUrl } = await import("@/lib/production/r2");
+      url = await r2DownloadUrl(data.final_video_key, "xom-lesson.mp4");
+    }
+    return { status: data.final_status ?? null, error: data.final_error ?? null, url };
+  });
+}
+
+export async function deleteLessonFiles(lessonId: string) {
+  return wrap<null>(async (sb) => {
+    const { data: lesson } = await sb.from("lessons").select("final_video_key").eq("id", lessonId).single();
+    if (lesson?.final_video_key) {
+      const { r2Delete } = await import("@/lib/production/r2");
+      await r2Delete(lesson.final_video_key);
+    }
+    const { data: scenes } = await sb.from("lesson_scenes").select("video_path,image_path,audio_asset_id").eq("lesson_id", lessonId);
+    const exportsPaths = (scenes ?? []).map((s: any) => s.video_path).filter(Boolean);
+    if (exportsPaths.length) await sb.storage.from("exports").remove(exportsPaths);
+    const mediaPaths = (scenes ?? []).map((s: any) => s.image_path).filter(Boolean);
+    const audioIds = (scenes ?? []).map((s: any) => s.audio_asset_id).filter(Boolean);
+    if (audioIds.length) {
+      const { data: assets } = await sb.from("media_assets").select("id,storage_path").in("id", audioIds);
+      for (const a of assets ?? []) mediaPaths.push((a as any).storage_path);
+    }
+    if (mediaPaths.length) await sb.storage.from("media").remove(mediaPaths);
+    await sb.from("lessons").update({ final_status: null, final_video_key: null, final_error: null }).eq("id", lessonId);
+    await sb.from("lesson_scenes").update({ status: "pending", provider_job_id: null, video_path: null, image_path: null, audio_asset_id: null }).eq("lesson_id", lessonId);
+    return null;
+  });
+}
