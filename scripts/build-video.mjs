@@ -2,13 +2,44 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const E = process.env;
-const W = E.FORMAT === "vertical" ? 1080 : 1920;
-const H = E.FORMAT === "vertical" ? 1920 : 1080;
+const VERTICAL = E.FORMAT === "vertical";
+const W = VERTICAL ? 1080 : 1920;
+const H = VERTICAL ? 1920 : 1080;
 const API = E.SUPABASE_URL;
 const KEY = E.SUPABASE_SERVICE_ROLE_KEY;
 const hdr = { apikey: KEY, Authorization: `Bearer ${KEY}` };
 const dir = "work";
 mkdirSync(dir, { recursive: true });
+
+const DEFAULTS = {
+  zoom: { enabled: true, amount: 0.12, alternate: true, onBoard: false },
+  crossfade: { enabled: true, seconds: 0.4 },
+  subtitles: {
+    enabled: true,
+    onAvatar: true,
+    english: "#0A0585",
+    french: "#E00000",
+    bar: "#FFEB00",
+    barOpacity: 0.92,
+    font: "DejaVu Sans",
+    fontSize: null,
+    maxChars: null,
+  },
+};
+function merge(a, b) {
+  const o = { ...a };
+  for (const k of Object.keys(b || {})) {
+    o[k] = b[k] && typeof b[k] === "object" && !Array.isArray(b[k]) ? merge(a[k] || {}, b[k]) : b[k];
+  }
+  return o;
+}
+let userSettings = {};
+try {
+  userSettings = JSON.parse(E.BUILD_SETTINGS || "{}");
+} catch {
+  console.warn("BUILD_SETTINGS is not valid JSON, using defaults.");
+}
+const S = merge(DEFAULTS, userSettings);
 
 async function rest(path, init = {}) {
   const r = await fetch(`${API}/rest/v1/${path}`, { ...init, headers: { ...hdr, "Content-Type": "application/json", ...(init.headers || {}) } });
@@ -28,9 +59,16 @@ function run(cmd, args) {
   if (r.status !== 0) throw new Error(`${cmd} failed`);
 }
 
+function probe(file) {
+  const r = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", file], { encoding: "utf8" });
+  const d = parseFloat(r.stdout);
+  if (!(d > 0)) throw new Error(`Could not read the duration of ${file}`);
+  return d;
+}
+
 const fit = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
 const cover = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
-const enc = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-ar", "44100", "-ac", "2"];
+const enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-ar", "44100", "-ac", "2"];
 
 async function brandAsset(role) {
   const rows = await rest(`brand_assets?select=storage_path,metadata&metadata->>role=eq.${role}`);
@@ -42,6 +80,156 @@ async function brandAsset(role) {
 
 function stillClip(img, out, seconds) {
   run("ffmpeg", ["-y", "-loop", "1", "-t", String(seconds), "-i", img, "-f", "lavfi", "-t", String(seconds), "-i", "anullsrc=r=44100:cl=stereo", "-vf", fit, "-shortest", ...enc, out]);
+}
+
+const FS = S.subtitles.fontSize ?? Math.round(H * (VERTICAL ? 0.03 : 0.042));
+const BAR_H = Math.round(FS * 3.1);
+const MAX_CHARS = S.subtitles.maxChars ?? (VERTICAL ? 55 : 90);
+
+function assColor(hex) {
+  const h = hex.replace("#", "").padStart(6, "0");
+  return `&H${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}&`;
+}
+
+function assTime(t) {
+  const cs = Math.round(t * 100);
+  const h = Math.floor(cs / 360000);
+  const m = Math.floor(cs / 6000) % 60;
+  const s = Math.floor(cs / 100) % 60;
+  const c = cs % 100;
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(c).padStart(2, "0")}`;
+}
+
+function words(text) {
+  const out = [];
+  let cur = "";
+  let en = false;
+  let curEn = false;
+  const push = () => {
+    if (cur) out.push({ t: cur, en: curEn });
+    cur = "";
+  };
+  for (const ch of text) {
+    if (ch === '"') { en = !en; continue; }
+    if ("\u201C\u00AB".includes(ch)) { en = true; continue; }
+    if ("\u201D\u00BB".includes(ch)) { en = false; continue; }
+    if (/\s/.test(ch)) { push(); continue; }
+    if (!cur) curEn = en;
+    cur += ch;
+  }
+  push();
+  return out;
+}
+
+function chunks(ws, maxChars) {
+  const res = [];
+  let cur = [];
+  let len = 0;
+  const flush = () => {
+    if (cur.length) res.push(cur);
+    cur = [];
+    len = 0;
+  };
+  for (const w of ws) {
+    if (len && len + 1 + w.t.length > maxChars) flush();
+    cur.push(w);
+    len += (len ? 1 : 0) + w.t.length;
+    if (len >= 18 && /[.!?\u2026]$/.test(w.t)) flush();
+  }
+  flush();
+  return res;
+}
+
+function cleanText(t) {
+  return String(t || "")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*]\s+/gm, "")
+    .replace(/(\*\*|__|\*|`)/g, "");
+}
+
+function writeAss(file, text, dur) {
+  const sub = S.subtitles;
+  const cs = chunks(words(cleanText(text)), MAX_CHARS);
+  const plain = (c) => c.map((w) => w.t).join(" ");
+  const total = cs.reduce((n, c) => n + plain(c).length, 0) || 1;
+  const en = assColor(sub.english);
+  const fr = assColor(sub.french);
+  const marginLR = Math.round(W * 0.04);
+  const marginV = Math.round(FS * 0.55);
+  let t = 0;
+  const events = [];
+  for (const c of cs) {
+    const d = dur * (plain(c).length / total);
+    let line = "";
+    let last = null;
+    for (const w of c) {
+      if (w.en !== last) {
+        line += `{\\c${w.en ? en : fr}}`;
+        last = w.en;
+      }
+      line += w.t.replace(/[{}\\]/g, "") + " ";
+    }
+    events.push(`Dialogue: 0,${assTime(t)},${assTime(t + d)},Default,,0,0,0,,${line.trim()}`);
+    t += d;
+  }
+  const head = [
+    "[Script Info]",
+    "ScriptType: v4.00+",
+    `PlayResX: ${W}`,
+    `PlayResY: ${H}`,
+    "WrapStyle: 0",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    `Style: Default,${sub.font},${FS},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,2,${marginLR},${marginLR},${marginV},1`,
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+  ];
+  writeFileSync(file, [...head, ...events].join("\n"));
+}
+
+function subFilters(assFile) {
+  const sub = S.subtitles;
+  const bar = `drawbox=x=0:y=ih-${BAR_H}:w=iw:h=${BAR_H}:color=0x${sub.bar.replace("#", "")}@${sub.barOpacity}:t=fill`;
+  return [bar, `subtitles=${assFile}`];
+}
+
+function encodeScene(makeArgs, subOn) {
+  try {
+    run("ffmpeg", makeArgs(subOn));
+  } catch (e) {
+    if (!subOn) throw e;
+    console.warn("Subtitles failed for this scene, retrying without them.");
+    run("ffmpeg", makeArgs(false));
+  }
+}
+
+function joinParts(parts, outFile) {
+  const f0 = S.crossfade.enabled ? Number(S.crossfade.seconds) : 0;
+  if (!(f0 > 0) || parts.length < 2) {
+    writeFileSync(`${dir}/list.txt`, parts.map((p) => `file '${p.replace(`${dir}/`, "")}'`).join("\n"));
+    run("ffmpeg", ["-y", "-f", "concat", "-safe", "0", "-i", `${dir}/list.txt`, "-c", "copy", outFile]);
+    return;
+  }
+  const d = parts.map(probe);
+  const f = Math.min(f0, Math.min(...d) / 3);
+  const fc = [];
+  parts.forEach((_, i) => {
+    fc.push(`[${i}:v]settb=AVTB,fps=30,format=yuv420p[v${i}]`);
+    fc.push(`[${i}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}]`);
+  });
+  let cum = d[0];
+  let vl = "v0";
+  let al = "a0";
+  for (let i = 1; i < parts.length; i++) {
+    fc.push(`[${vl}][v${i}]xfade=transition=fade:duration=${f.toFixed(3)}:offset=${(cum - f).toFixed(3)}[xv${i}]`);
+    fc.push(`[${al}][a${i}]acrossfade=d=${f.toFixed(3)}[xa${i}]`);
+    vl = `xv${i}`;
+    al = `xa${i}`;
+    cum = cum + d[i] - f;
+  }
+  run("ffmpeg", ["-y", ...parts.flatMap((p) => ["-i", p]), "-filter_complex", fc.join(";"), "-map", `[${vl}]`, "-map", `[${al}]`, ...enc, "-movflags", "+faststart", outFile]);
 }
 
 async function main() {
@@ -62,13 +250,19 @@ async function main() {
   let board = null;
   for (const s of scenes) {
     const out = `${dir}/scene-${s.position}.mp4`;
+    const ass = `${dir}/sub-${s.position}.ass`;
+    const text = s.subtitle_text || s.narration;
+
     if (s.mode === "board") {
       const [m] = await rest(`media_assets?select=bucket,storage_path&id=eq.${s.audio_asset_id}`);
       if (!m) throw new Error(`Scene ${s.position}: audio record not found.`);
-      await download(m.bucket, m.storage_path, `${dir}/a-${s.position}.mp3`);
+      const audio = `${dir}/a-${s.position}.mp3`;
+      await download(m.bucket, m.storage_path, audio);
       let img = `${dir}/i-${s.position}`;
+      let chosen = false;
       if (s.image_path) {
         await download("media", s.image_path, img);
+        chosen = true;
       } else if (E.MISSING_IMAGE === "stop") {
         throw new Error(`Scene ${s.position} has no chosen image.`);
       } else {
@@ -76,10 +270,37 @@ async function main() {
         if (!board) throw new Error("The xom_teaching_board asset is not registered.");
         img = board;
       }
-      run("ffmpeg", ["-y", "-loop", "1", "-i", img, "-i", `${dir}/a-${s.position}.mp3`, "-vf", cover, "-shortest", "-tune", "stillimage", ...enc, out]);
+      const dur = probe(audio);
+      const subOn = !!S.subtitles.enabled;
+      if (subOn) writeAss(ass, text, dur);
+      const useZoom = S.zoom.enabled && (chosen || S.zoom.onBoard);
+      const makeArgs = (withSubs) => {
+        const extra = withSubs ? subFilters(ass) : [];
+        if (useZoom) {
+          const frames = Math.ceil(dur * 30) + 1;
+          const amt = Number(S.zoom.amount);
+          const zoomOut = S.zoom.alternate && s.position % 2 === 0;
+          const z = zoomOut ? `${1 + amt}-${amt}*on/${frames}` : `1+${amt}*on/${frames}`;
+          const vf = [
+            `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase`,
+            `crop=${W * 2}:${H * 2}`,
+            `zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=30`,
+            "setsar=1",
+            ...extra,
+          ].join(",");
+          return ["-y", "-i", img, "-i", audio, "-vf", vf, "-t", String(dur), ...enc, out];
+        }
+        return ["-y", "-loop", "1", "-i", img, "-i", audio, "-vf", [cover, ...extra].join(","), "-shortest", "-tune", "stillimage", ...enc, out];
+      };
+      encodeScene(makeArgs, subOn);
     } else {
-      await download("exports", s.video_path, `${dir}/v-${s.position}.mp4`);
-      run("ffmpeg", ["-y", "-i", `${dir}/v-${s.position}.mp4`, "-vf", fit, ...enc, out]);
+      const src = `${dir}/v-${s.position}.mp4`;
+      await download("exports", s.video_path, src);
+      const dur = probe(src);
+      const subOn = !!S.subtitles.enabled && !!S.subtitles.onAvatar;
+      if (subOn) writeAss(ass, text, dur);
+      const makeArgs = (withSubs) => ["-y", "-i", src, "-vf", [fit, ...(withSubs ? subFilters(ass) : [])].join(","), ...enc, out];
+      encodeScene(makeArgs, subOn);
     }
     parts.push(out);
   }
@@ -91,8 +312,7 @@ async function main() {
     parts.push(`${dir}/outro.mp4`);
   }
 
-  writeFileSync(`${dir}/list.txt`, parts.map((p) => `file '${p.replace(`${dir}/`, "")}'`).join("\n"));
-  run("ffmpeg", ["-y", "-f", "concat", "-safe", "0", "-i", `${dir}/list.txt`, "-c", "copy", `${dir}/final.mp4`]);
+  joinParts(parts, `${dir}/final.mp4`);
 
   const key = `lessons/${E.LESSON_ID}/final-${Date.now()}.mp4`;
   const r = spawnSync("aws", ["s3", "cp", `${dir}/final.mp4`, `s3://${E.R2_BUCKET}/${key}`, "--endpoint-url", `https://${E.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`], {
