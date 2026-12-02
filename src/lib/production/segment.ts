@@ -96,6 +96,7 @@ export function toSpeech(narration: string) {
   return narration
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/^\s*[-*]\s+/gm, "")
+    .replace(/\[\[count:\d+\]\]\s*/g, "")
     .replace(/(\*\*|__|\*|`)/g, "")
     .trim();
 }

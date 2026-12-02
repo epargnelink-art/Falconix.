@@ -13,7 +13,8 @@ mkdirSync(dir, { recursive: true });
 
 const DEFAULTS = {
   zoom: { enabled: true, amount: 0.12, alternate: true, onBoard: false },
-  crossfade: { enabled: true, seconds: 0.4 },
+  crossfade: { enabled: true, seconds: 0.4, transitions: ["fade", "slideleft", "circleopen", "wipeleft", "smoothright", "zoomin"] },
+  counter: { enabled: true, secondsPerNumber: 0.5, heightFrac: 0.34, centerY: 0.3 },
   subtitles: {
     enabled: true,
     onAvatar: true,
@@ -24,6 +25,8 @@ const DEFAULTS = {
     font: "DejaVu Sans",
     fontSize: null,
     maxChars: null,
+    englishScale: 1.12,
+    centerPanelAlpha: 1.6,
   },
 };
 function merge(a, b) {
@@ -144,7 +147,51 @@ function cleanText(t) {
   return String(t || "")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/^\s*[-*]\s+/gm, "")
+    .replace(/\[\[count:\d+\]\]\s*/g, "")
     .replace(/(\*\*|__|\*|`)/g, "");
+}
+
+function findCounter(text) {
+  const raw = String(text || "").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s*[-*]\s+/gm, "").replace(/(\*\*|__|\*|`)/g, "");
+  const m = raw.match(/\[\[count:(\d+)\]\]/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (n < 2 || n > 10) throw new Error(`Invalid marker [[count:${n}]]. Use a number from 2 to 10.`);
+  const before = raw.slice(0, m.index).replace(/\[\[count:\d+\]\]\s*/g, "");
+  const total = raw.replace(/\[\[count:\d+\]\]\s*/g, "").length || 1;
+  return { n, frac: Math.min(1, before.length / total) };
+}
+
+const numberFiles = {};
+async function numberAsset(k) {
+  if (!numberFiles[k]) {
+    numberFiles[k] = await brandAsset(`xom_number_${k}`);
+    if (!numberFiles[k]) throw new Error(`The asset xom_number_${k} is not registered.`);
+  }
+  return numberFiles[k];
+}
+
+function addCounter(inFile, outFile, files, start) {
+  const per = Number(S.counter.secondsPerNumber);
+  const hn = Math.round(H * Number(S.counter.heightFrac));
+  const cy = Math.round(H * Number(S.counter.centerY));
+  const pop = "if(lt(t,0.1),0.55+6*t,if(lt(t,0.22),1.15-1.25*(t-0.1),1))";
+  const inputs = [];
+  const fc = [];
+  let last = "[0:v]";
+  files.forEach((f, j) => {
+    const t0 = start + j * per;
+    inputs.push("-framerate", "30", "-loop", "1", "-t", String(per), "-i", f);
+    const k = j + 1;
+    fc.push(
+      `[${k}:v]format=rgba,scale=w='trunc(${hn}*(${pop})*iw/ih/2)*2':h='trunc(${hn}*(${pop})/2)*2':eval=frame,split[a${k}][b${k}]`,
+      `[b${k}]colorchannelmixer=rr=0:gg=0:bb=0:aa=0.55,gblur=sigma=26[g${k}]`,
+      `[g${k}][a${k}]overlay=format=auto,fade=t=out:st=${(per - 0.1).toFixed(2)}:d=0.1:alpha=1,setpts=PTS+${t0.toFixed(3)}/TB[c${k}]`,
+      `${last}[c${k}]overlay=x=(W-w)/2:y=${cy}-h/2:eof_action=pass:enable='between(t,${t0.toFixed(3)},${(t0 + per).toFixed(3)})'[o${k}]`
+    );
+    last = `[o${k}]`;
+  });
+  run("ffmpeg", ["-y", "-i", inFile, ...inputs, "-filter_complex", fc.join(";"), "-map", last, "-map", "0:a", "-c:a", "copy", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-r", "30", outFile]);
 }
 
 function writeAss(file, text, dur, yFrac = 0.5) {
@@ -154,6 +201,7 @@ function writeAss(file, text, dur, yFrac = 0.5) {
   const total = cs.reduce((n, c) => n + plain(c).length, 0) || 1;
   const en = assColor(sub.english);
   const fr = assColor(sub.french);
+  const fsEn = Math.round(FS * Number(sub.englishScale || 1));
   const marginLR = Math.round(W * 0.04);
   const marginV = Math.round(FS * 0.55);
   let t = 0;
@@ -164,12 +212,13 @@ function writeAss(file, text, dur, yFrac = 0.5) {
     let last = null;
     for (const w of c) {
       if (w.en !== last) {
-        line += `{\\c${w.en ? en : fr}}`;
+        line += `{\\c${w.en ? en : fr}\\fs${w.en ? fsEn : FS}}`;
         last = w.en;
       }
       line += w.t.replace(/[{}\\]/g, "") + " ";
     }
-    events.push(`Dialogue: 0,${assTime(t)},${assTime(t + d)},Default,,0,0,0,,{\\an5\\pos(${Math.round(W / 2)},${Math.round(H * yFrac)})}${line.trim()}`);
+    const pos = `{\\an5\\pos(${Math.round(W / 2)},${Math.round(H * yFrac)})\\fscx88\\fscy88\\fad(80,60)\\t(0,140,\\fscx100\\fscy100)}`;
+    events.push(`Dialogue: 0,${assTime(t)},${assTime(t + d)},Default,,0,0,0,,${pos}${line.trim()}`);
     t += d;
   }
   const head = [
@@ -189,20 +238,52 @@ function writeAss(file, text, dur, yFrac = 0.5) {
   writeFileSync(file, [...head, ...events].join("\n"));
 }
 
-function subFilters(assFile) {
-  const sub = S.subtitles;
-  const bar = `drawbox=x=0:y=ih-${BAR_H}:w=iw:h=${BAR_H}:color=0x${sub.bar.replace("#", "")}@${sub.barOpacity}:t=fill`;
-  return [bar, `subtitles=${assFile}`];
+function withPanel(args, panel, ass, aIdx, alpha = 1) {
+  const i = args.indexOf("-vf");
+  const vf = args[i + 1];
+  const n = args.slice(0, i).filter((x) => x === "-i").length;
+  const boost = alpha !== 1 ? `,colorchannelmixer=aa=${alpha}` : "";
+  const g = `[0:v]${vf}[bg];[${n}:v]scale=${W}:${H},format=rgba${boost}[p];[bg][p]overlay=0:0:shortest=1,subtitles=${ass}[v]`;
+  return [...args.slice(0, i), "-loop", "1", "-i", panel, "-filter_complex", g, "-map", "[v]", "-map", `${aIdx}:a`, ...args.slice(i + 2)];
 }
 
-function encodeScene(makeArgs, subOn) {
+function plainSubs(args, ass) {
+  const i = args.indexOf("-vf");
+  const a = [...args];
+  a[i + 1] = `${a[i + 1]},subtitles=${ass}`;
+  return a;
+}
+
+function encodeCaptioned(makeArgs, panel, ass, aIdx, subOn, alpha = 1) {
+  if (!subOn) {
+    run("ffmpeg", makeArgs(false));
+    return;
+  }
   try {
-    run("ffmpeg", makeArgs(subOn));
+    run("ffmpeg", panel ? withPanel(makeArgs(false), panel, ass, aIdx, alpha) : plainSubs(makeArgs(false), ass));
   } catch (e) {
-    if (!subOn) throw e;
-    console.warn("Subtitles failed for this scene, retrying without them.");
+    console.warn("Captions failed for this scene, retrying without them.");
     run("ffmpeg", makeArgs(false));
   }
+}
+
+function joinOnce(parts, outFile, f, d, trans) {
+  const fc = [];
+  parts.forEach((_, i) => {
+    fc.push(`[${i}:v]settb=AVTB,fps=30,format=yuv420p[v${i}]`);
+    fc.push(`[${i}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}]`);
+  });
+  let cum = d[0];
+  let vl = "v0";
+  let al = "a0";
+  for (let i = 1; i < parts.length; i++) {
+    fc.push(`[${vl}][v${i}]xfade=transition=${trans(i)}:duration=${f.toFixed(3)}:offset=${(cum - f).toFixed(3)}[xv${i}]`);
+    fc.push(`[${al}][a${i}]acrossfade=d=${f.toFixed(3)}[xa${i}]`);
+    vl = `xv${i}`;
+    al = `xa${i}`;
+    cum = cum + d[i] - f;
+  }
+  run("ffmpeg", ["-y", ...parts.flatMap((p) => ["-i", p]), "-filter_complex", fc.join(";"), "-map", `[${vl}]`, "-map", `[${al}]`, ...enc, "-movflags", "+faststart", outFile]);
 }
 
 function joinParts(parts, outFile) {
@@ -214,49 +295,12 @@ function joinParts(parts, outFile) {
   }
   const d = parts.map(probe);
   const f = Math.min(f0, Math.min(...d) / 3);
-  const fc = [];
-  parts.forEach((_, i) => {
-    fc.push(`[${i}:v]settb=AVTB,fps=30,format=yuv420p[v${i}]`);
-    fc.push(`[${i}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}]`);
-  });
-  let cum = d[0];
-  let vl = "v0";
-  let al = "a0";
-  for (let i = 1; i < parts.length; i++) {
-    fc.push(`[${vl}][v${i}]xfade=transition=fade:duration=${f.toFixed(3)}:offset=${(cum - f).toFixed(3)}[xv${i}]`);
-    fc.push(`[${al}][a${i}]acrossfade=d=${f.toFixed(3)}[xa${i}]`);
-    vl = `xv${i}`;
-    al = `xa${i}`;
-    cum = cum + d[i] - f;
-  }
-  run("ffmpeg", ["-y", ...parts.flatMap((p) => ["-i", p]), "-filter_complex", fc.join(";"), "-map", `[${vl}]`, "-map", `[${al}]`, ...enc, "-movflags", "+faststart", outFile]);
-}
-
-function withPanel(args, panel, ass, aIdx) {
-  const i = args.indexOf("-vf");
-  const vf = args[i + 1];
-  const n = args.slice(0, i).filter((x) => x === "-i").length;
-  const g = `[0:v]${vf}[bg];[${n}:v]scale=${W}:${H},format=rgba[p];[bg][p]overlay=0:0:shortest=1,subtitles=${ass}[v]`;
-  return [...args.slice(0, i), "-loop", "1", "-i", panel, "-filter_complex", g, "-map", "[v]", "-map", `${aIdx}:a`, ...args.slice(i + 2)];
-}
-
-function plainSubs(args, ass) {
-  const i = args.indexOf("-vf");
-  const a = [...args];
-  a[i + 1] = `${a[i + 1]},subtitles=${ass}`;
-  return a;
-}
-
-function encodeCaptioned(makeArgs, panel, ass, aIdx, subOn) {
-  if (!subOn) {
-    run("ffmpeg", makeArgs(false));
-    return;
-  }
+  const list = S.crossfade.transitions?.length ? S.crossfade.transitions : ["fade"];
   try {
-    run("ffmpeg", panel ? withPanel(makeArgs(false), panel, ass, aIdx) : plainSubs(makeArgs(false), ass));
+    joinOnce(parts, outFile, f, d, (i) => list[(i - 1) % list.length]);
   } catch (e) {
-    console.warn("Captions failed for this scene, retrying without them.");
-    run("ffmpeg", makeArgs(false));
+    console.warn("Varied transitions failed, retrying with plain fades.");
+    joinOnce(parts, outFile, f, d, () => "fade");
   }
 }
 
@@ -282,6 +326,7 @@ async function main() {
     const out = `${dir}/scene-${s.position}.mp4`;
     const ass = `${dir}/sub-${s.position}.ass`;
     const text = s.subtitle_text || s.narration;
+    const counter = S.counter.enabled ? findCounter(s.narration || text) : null;
 
     if (s.mode === "board") {
       const [m] = await rest(`media_assets?select=bucket,storage_path&id=eq.${s.audio_asset_id}`);
@@ -305,7 +350,6 @@ async function main() {
       if (subOn) writeAss(ass, text, dur);
       const useZoom = S.zoom.enabled && (chosen || S.zoom.onBoard);
       const makeArgs = (withSubs) => {
-        const extra = withSubs ? subFilters(ass) : [];
         if (useZoom) {
           const frames = Math.ceil(dur * 30) + 1;
           const amt = Number(S.zoom.amount);
@@ -316,25 +360,39 @@ async function main() {
             `crop=${W * 2}:${H * 2}`,
             `zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=30`,
             "setsar=1",
-            ...extra,
           ].join(",");
           return ["-y", "-i", img, "-i", audio, "-vf", vf, "-t", String(dur), ...enc, out];
         }
-        return ["-y", "-loop", "1", "-i", img, "-i", audio, "-vf", [cover, ...extra].join(","), "-shortest", "-tune", "stillimage", ...enc, out];
+        return ["-y", "-loop", "1", "-i", img, "-i", audio, "-vf", cover, "-shortest", "-tune", "stillimage", ...enc, out];
       };
       if (chosen && subOn) panelCenter = panelCenter ?? (await brandAsset("xom_caption_panel_center"));
       if (chosen && subOn && !panelCenter) throw new Error("The xom_caption_panel_center asset is not registered.");
-      encodeCaptioned(makeArgs, chosen ? panelCenter : null, ass, 1, subOn);
+      encodeCaptioned(makeArgs, chosen ? panelCenter : null, ass, 1, subOn, S.subtitles.centerPanelAlpha);
     } else {
       const src = `${dir}/v-${s.position}.mp4`;
       await download("exports", s.video_path, src);
       const dur = probe(src);
       const subOn = !!S.subtitles.enabled && !!S.subtitles.onAvatar;
       if (subOn) writeAss(ass, text, dur, 0.868);
-      const makeArgs = (withSubs) => ["-y", "-i", src, "-vf", [fit, ...(withSubs ? subFilters(ass) : [])].join(","), ...enc, out];
+      const makeArgs = (withSubs) => ["-y", "-i", src, "-vf", fit, ...enc, out];
       if (subOn) panelBottom = panelBottom ?? (await brandAsset("xom_caption_panel_bottom"));
       if (subOn && !panelBottom) throw new Error("The xom_caption_panel_bottom asset is not registered.");
       encodeCaptioned(makeArgs, panelBottom, ass, 0, subOn);
+    }
+
+    if (counter) {
+      const dur = probe(out);
+      const per = Number(S.counter.secondsPerNumber);
+      const files = [];
+      for (let k = 1; k <= counter.n; k++) files.push(await numberAsset(k));
+      const start = Math.max(0, Math.min(counter.frac * dur, dur - counter.n * per));
+      const tmp = `${dir}/scene-${s.position}-count.mp4`;
+      try {
+        addCounter(out, tmp, files, start);
+        run("mv", [tmp, out]);
+      } catch (e) {
+        console.warn(`Counter failed on scene ${s.position}, continuing without it.`);
+      }
     }
     parts.push(out);
   }
