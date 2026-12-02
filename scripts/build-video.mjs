@@ -175,19 +175,19 @@ function addCounter(inFile, outFile, files, start) {
   const per = Number(S.counter.secondsPerNumber);
   const hn = Math.round(H * Number(S.counter.heightFrac));
   const cy = Math.round(H * Number(S.counter.centerY));
-  const pop = "if(lt(t,0.1),0.55+6*t,if(lt(t,0.22),1.15-1.25*(t-0.1),1))";
+  const m = 70;
   const inputs = [];
   const fc = [];
   let last = "[0:v]";
   files.forEach((f, j) => {
     const t0 = start + j * per;
-    inputs.push("-framerate", "30", "-loop", "1", "-t", String(per), "-i", f);
     const k = j + 1;
+    inputs.push("-framerate", "30", "-loop", "1", "-t", String(per), "-i", f);
     fc.push(
-      `[${k}:v]format=rgba,scale=w='trunc(${hn}*(${pop})*iw/ih/2)*2':h='trunc(${hn}*(${pop})/2)*2':eval=frame,split[a${k}][b${k}]`,
-      `[b${k}]colorchannelmixer=rr=0:gg=0:bb=0:aa=0.55,gblur=sigma=26[g${k}]`,
-      `[g${k}][a${k}]overlay=format=auto,fade=t=out:st=${(per - 0.1).toFixed(2)}:d=0.1:alpha=1,setpts=PTS+${t0.toFixed(3)}/TB[c${k}]`,
-      `${last}[c${k}]overlay=x=(W-w)/2:y=${cy}-h/2:eof_action=pass:enable='between(t,${t0.toFixed(3)},${(t0 + per).toFixed(3)})'[o${k}]`
+      `[${k}:v]format=rgba,scale=-2:${hn},pad=iw+${2 * m}:ih+${2 * m}:${m}:${m}:color=black@0,split[a${k}][b${k}]`,
+      `[b${k}]colorchannelmixer=rr=0:gg=0:bb=0:aa=0.6,gblur=sigma=30[g${k}]`,
+      `[g${k}][a${k}]overlay=format=auto,format=rgba,fade=t=in:st=0:d=0.12:alpha=1,fade=t=out:st=${(per - 0.1).toFixed(2)}:d=0.1:alpha=1,setpts=PTS+${t0.toFixed(3)}/TB[c${k}]`,
+      `${last}[c${k}]overlay=x=(W-w)/2:y='${cy}-h/2+max(0,${(t0 + 0.15).toFixed(3)}-t)*400':eof_action=pass:enable='between(t,${t0.toFixed(3)},${(t0 + per).toFixed(3)})'[o${k}]`
     );
     last = `[o${k}]`;
   });
