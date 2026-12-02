@@ -14,7 +14,7 @@ mkdirSync(dir, { recursive: true });
 const DEFAULTS = {
   zoom: { enabled: true, amount: 0.12, alternate: true, onBoard: false },
   crossfade: { enabled: true, seconds: 0.4, transitions: ["fade", "slideleft", "circleopen", "wipeleft", "smoothright", "zoomin"] },
-  counter: { enabled: true, secondsPerNumber: 0.5, heightFrac: 0.34, centerY: 0.3 },
+  counter: { enabled: false, secondsPerNumber: 0.5, heightFrac: 0.34, centerY: 0.3 },
   subtitles: {
     enabled: true,
     onAvatar: true,
