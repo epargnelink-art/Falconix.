@@ -147,7 +147,7 @@ function cleanText(t) {
     .replace(/(\*\*|__|\*|`)/g, "");
 }
 
-function writeAss(file, text, dur) {
+function writeAss(file, text, dur, yFrac = 0.5) {
   const sub = S.subtitles;
   const cs = chunks(words(cleanText(text)), MAX_CHARS);
   const plain = (c) => c.map((w) => w.t).join(" ");
@@ -169,7 +169,7 @@ function writeAss(file, text, dur) {
       }
       line += w.t.replace(/[{}\\]/g, "") + " ";
     }
-    events.push(`Dialogue: 0,${assTime(t)},${assTime(t + d)},Default,,0,0,0,,${line.trim()}`);
+    events.push(`Dialogue: 0,${assTime(t)},${assTime(t + d)},Default,,0,0,0,,{\\an5\\pos(${Math.round(W / 2)},${Math.round(H * yFrac)})}${line.trim()}`);
     t += d;
   }
   const head = [
@@ -232,6 +232,34 @@ function joinParts(parts, outFile) {
   run("ffmpeg", ["-y", ...parts.flatMap((p) => ["-i", p]), "-filter_complex", fc.join(";"), "-map", `[${vl}]`, "-map", `[${al}]`, ...enc, "-movflags", "+faststart", outFile]);
 }
 
+function withPanel(args, panel, ass, aIdx) {
+  const i = args.indexOf("-vf");
+  const vf = args[i + 1];
+  const n = args.slice(0, i).filter((x) => x === "-i").length;
+  const g = `[0:v]${vf}[bg];[${n}:v]scale=${W}:${H},format=rgba[p];[bg][p]overlay=0:0:shortest=1,subtitles=${ass}[v]`;
+  return [...args.slice(0, i), "-loop", "1", "-i", panel, "-filter_complex", g, "-map", "[v]", "-map", `${aIdx}:a`, ...args.slice(i + 2)];
+}
+
+function plainSubs(args, ass) {
+  const i = args.indexOf("-vf");
+  const a = [...args];
+  a[i + 1] = `${a[i + 1]},subtitles=${ass}`;
+  return a;
+}
+
+function encodeCaptioned(makeArgs, panel, ass, aIdx, subOn) {
+  if (!subOn) {
+    run("ffmpeg", makeArgs(false));
+    return;
+  }
+  try {
+    run("ffmpeg", panel ? withPanel(makeArgs(false), panel, ass, aIdx) : plainSubs(makeArgs(false), ass));
+  } catch (e) {
+    console.warn("Captions failed for this scene, retrying without them.");
+    run("ffmpeg", makeArgs(false));
+  }
+}
+
 async function main() {
   const scenes = await rest(`lesson_scenes?select=*&lesson_id=eq.${E.LESSON_ID}&order=position`);
   if (!scenes.length) throw new Error("This lesson has no scenes.");
@@ -248,6 +276,8 @@ async function main() {
   }
 
   let board = null;
+  let panelBottom = null;
+  let panelCenter = null;
   for (const s of scenes) {
     const out = `${dir}/scene-${s.position}.mp4`;
     const ass = `${dir}/sub-${s.position}.ass`;
@@ -292,15 +322,19 @@ async function main() {
         }
         return ["-y", "-loop", "1", "-i", img, "-i", audio, "-vf", [cover, ...extra].join(","), "-shortest", "-tune", "stillimage", ...enc, out];
       };
-      encodeScene(makeArgs, subOn);
+      if (chosen && subOn) panelCenter = panelCenter ?? (await brandAsset("xom_caption_panel_center"));
+      if (chosen && subOn && !panelCenter) throw new Error("The xom_caption_panel_center asset is not registered.");
+      encodeCaptioned(makeArgs, chosen ? panelCenter : null, ass, 1, subOn);
     } else {
       const src = `${dir}/v-${s.position}.mp4`;
       await download("exports", s.video_path, src);
       const dur = probe(src);
       const subOn = !!S.subtitles.enabled && !!S.subtitles.onAvatar;
-      if (subOn) writeAss(ass, text, dur);
+      if (subOn) writeAss(ass, text, dur, 0.868);
       const makeArgs = (withSubs) => ["-y", "-i", src, "-vf", [fit, ...(withSubs ? subFilters(ass) : [])].join(","), ...enc, out];
-      encodeScene(makeArgs, subOn);
+      if (subOn) panelBottom = panelBottom ?? (await brandAsset("xom_caption_panel_bottom"));
+      if (subOn && !panelBottom) throw new Error("The xom_caption_panel_bottom asset is not registered.");
+      encodeCaptioned(makeArgs, panelBottom, ass, 0, subOn);
     }
     parts.push(out);
   }
