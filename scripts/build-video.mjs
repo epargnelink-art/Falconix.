@@ -13,29 +13,19 @@ mkdirSync(dir, { recursive: true });
 
 const DEFAULTS = {
   zoom: { enabled: true, amount: 0.12, alternate: true, onBoard: false },
-  pushIn: { enabled: true, amount: 0.06 },
-  crossfade: {
-    enabled: true,
-    seconds: 0.4,
-    transitions: ["fade", "slideleft", "circleopen", "wipeleft", "smoothright", "zoomin"],
-  },
-  whoosh: { enabled: true, volume: 0.22 },
-  phraseCards: { enabled: true, duration: 2.8 },
+  crossfade: { enabled: true, seconds: 0.4 },
   subtitles: {
     enabled: true,
     onAvatar: true,
     english: "#0A0585",
     french: "#E00000",
-    bar: "#FFF8E7",
-    barOpacity: 0.94,
+    bar: "#FFEB00",
+    barOpacity: 0.92,
     font: "DejaVu Sans",
     fontSize: null,
     maxChars: null,
-    englishScale: 1.14,
-    centerPanelAlpha: 1.55,
   },
 };
-
 function merge(a, b) {
   const o = { ...a };
   for (const k of Object.keys(b || {})) {
@@ -43,7 +33,6 @@ function merge(a, b) {
   }
   return o;
 }
-
 let userSettings = {};
 try {
   userSettings = JSON.parse(E.BUILD_SETTINGS || "{}");
@@ -53,10 +42,7 @@ try {
 const S = merge(DEFAULTS, userSettings);
 
 async function rest(path, init = {}) {
-  const r = await fetch(`${API}/rest/v1/${path}`, {
-    ...init,
-    headers: { ...hdr, "Content-Type": "application/json", ...(init.headers || {}) },
-  });
+  const r = await fetch(`${API}/rest/v1/${path}`, { ...init, headers: { ...hdr, "Content-Type": "application/json", ...(init.headers || {}) } });
   if (!r.ok) throw new Error(`Supabase ${path}: ${r.status} ${await r.text()}`);
   return r.status === 204 ? null : r.json();
 }
@@ -96,9 +82,9 @@ function stillClip(img, out, seconds) {
   run("ffmpeg", ["-y", "-loop", "1", "-t", String(seconds), "-i", img, "-f", "lavfi", "-t", String(seconds), "-i", "anullsrc=r=44100:cl=stereo", "-vf", fit, "-shortest", ...enc, out]);
 }
 
-const FS = S.subtitles.fontSize ?? Math.round(H * (VERTICAL ? 0.036 : 0.05));
-const BAR_H = Math.round(FS * 3.2);
-const MAX_CHARS = S.subtitles.maxChars ?? (VERTICAL ? 34 : 52);
+const FS = S.subtitles.fontSize ?? Math.round(H * (VERTICAL ? 0.03 : 0.042));
+const BAR_H = Math.round(FS * 3.1);
+const MAX_CHARS = S.subtitles.maxChars ?? (VERTICAL ? 55 : 90);
 
 function assColor(hex) {
   const h = hex.replace("#", "").padStart(6, "0");
@@ -158,19 +144,7 @@ function cleanText(t) {
   return String(t || "")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/^\s*[-*]\s+/gm, "")
-    .replace(/\[\[count:\d+\]\]\s*/g, "")
     .replace(/(\*\*|__|\*|`)/g, "");
-}
-
-function extractPhrases(text) {
-  const clean = cleanText(text);
-  const phrases = [];
-  const re = /"([^"]{4,80})"/g;
-  let m;
-  while ((m = re.exec(clean))) {
-    phrases.push(m[1].trim());
-  }
-  return [...new Set(phrases)].slice(0, 4);
 }
 
 function writeAss(file, text, dur, yFrac = 0.5) {
@@ -180,10 +154,8 @@ function writeAss(file, text, dur, yFrac = 0.5) {
   const total = cs.reduce((n, c) => n + plain(c).length, 0) || 1;
   const en = assColor(sub.english);
   const fr = assColor(sub.french);
-  const fsEn = Math.round(FS * Number(sub.englishScale || 1));
   const marginLR = Math.round(W * 0.04);
   const marginV = Math.round(FS * 0.55);
-
   let t = 0;
   const events = [];
   for (const c of cs) {
@@ -192,28 +164,14 @@ function writeAss(file, text, dur, yFrac = 0.5) {
     let last = null;
     for (const w of c) {
       if (w.en !== last) {
-        line += `{\\c${w.en ? en : fr}\\fs${w.en ? fsEn : FS}}`;
+        line += `{\\c${w.en ? en : fr}}`;
         last = w.en;
       }
       line += w.t.replace(/[{}\\]/g, "") + " ";
     }
-    const pos = `{\\an5\\pos(${Math.round(W / 2)},${Math.round(H * yFrac)})\\fscx90\\fscy90\\fad(90,70)\\t(0,160,\\fscx100\\fscy100)}`;
-    events.push(`Dialogue: 0,${assTime(t)},${assTime(t + d)},Default,,0,0,0,,${pos}${line.trim()}`);
+    events.push(`Dialogue: 0,${assTime(t)},${assTime(t + d)},Default,,0,0,0,,{\\an5\\pos(${Math.round(W / 2)},${Math.round(H * yFrac)})}${line.trim()}`);
     t += d;
   }
-
-  if (S.phraseCards.enabled) {
-    const phrases = extractPhrases(text);
-    const cardDur = Math.min(S.phraseCards.duration, dur * 0.55);
-    phrases.forEach((ph, i) => {
-      const start = 0.6 + i * (cardDur + 0.35);
-      if (start + cardDur > dur - 0.4) return;
-      const y = VERTICAL ? 0.38 : 0.32;
-      const card = `{\\an5\\pos(${Math.round(W / 2)},${Math.round(H * y)})\\fad(120,100)\\bord0\\shad0\\c${en}\\fs${Math.round(FS * 1.35)}}${ph}`;
-      events.push(`Dialogue: 1,${assTime(start)},${assTime(start + cardDur)},Card,,0,0,0,,${card}`);
-    });
-  }
-
   const head = [
     "[Script Info]",
     "ScriptType: v4.00+",
@@ -223,8 +181,7 @@ function writeAss(file, text, dur, yFrac = 0.5) {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Default,${sub.font},${FS},&H00FFFFFF,&H00FFFFFF,&H00F2FAFF,&H18F2FAFF,-1,0,0,0,100,100,0,0,3,16,0,2,${marginLR},${marginLR},${marginV},1`,
-    `Style: Card,${sub.font},${Math.round(FS * 1.3)},&H000A0585,&H00FFFFFF,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,0,0,1,0,0,5,40,40,40,1`,
+    `Style: Default,${sub.font},${FS},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,2,${marginLR},${marginLR},${marginV},1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -232,52 +189,20 @@ function writeAss(file, text, dur, yFrac = 0.5) {
   writeFileSync(file, [...head, ...events].join("\n"));
 }
 
-function withPanel(args, panel, ass, aIdx, alpha = 1) {
-  const i = args.indexOf("-vf");
-  const vf = args[i + 1];
-  const n = args.slice(0, i).filter((x) => x === "-i").length;
-  const boost = alpha !== 1 ? `,colorchannelmixer=aa=${alpha}` : "";
-  const g = `[0:v]${vf}[bg];[${n}:v]scale=${W}:${H},format=rgba${boost}[p];[bg][p]overlay=0:0:shortest=1,subtitles=${ass}[v]`;
-  return [...args.slice(0, i), "-loop", "1", "-i", panel, "-filter_complex", g, "-map", "[v]", "-map", `${aIdx}:a`, ...args.slice(i + 2)];
+function subFilters(assFile) {
+  const sub = S.subtitles;
+  const bar = `drawbox=x=0:y=ih-${BAR_H}:w=iw:h=${BAR_H}:color=0x${sub.bar.replace("#", "")}@${sub.barOpacity}:t=fill`;
+  return [bar, `subtitles=${assFile}`];
 }
 
-function plainSubs(args, ass) {
-  const i = args.indexOf("-vf");
-  const a = [...args];
-  a[i + 1] = `${a[i + 1]},subtitles=${ass}`;
-  return a;
-}
-
-function encodeCaptioned(makeArgs, panel, ass, aIdx, subOn, alpha = 1) {
-  if (!subOn) {
-    run("ffmpeg", makeArgs(false));
-    return;
-  }
+function encodeScene(makeArgs, subOn) {
   try {
-    run("ffmpeg", panel ? withPanel(makeArgs(false), panel, ass, aIdx, alpha) : plainSubs(makeArgs(false), ass));
+    run("ffmpeg", makeArgs(subOn));
   } catch (e) {
-    console.warn("Captions failed for this scene, retrying without them.");
+    if (!subOn) throw e;
+    console.warn("Subtitles failed for this scene, retrying without them.");
     run("ffmpeg", makeArgs(false));
   }
-}
-
-function joinOnce(parts, outFile, f, d, trans) {
-  const fc = [];
-  parts.forEach((_, i) => {
-    fc.push(`[${i}:v]settb=AVTB,fps=30,format=yuv420p[v${i}]`);
-    fc.push(`[${i}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}]`);
-  });
-  let cum = d[0];
-  let vl = "v0";
-  let al = "a0";
-  for (let i = 1; i < parts.length; i++) {
-    fc.push(`[${vl}][v${i}]xfade=transition=${trans(i)}:duration=${f.toFixed(3)}:offset=${(cum - f).toFixed(3)}[xv${i}]`);
-    fc.push(`[${al}][a${i}]acrossfade=d=${f.toFixed(3)}[xa${i}]`);
-    vl = `xv${i}`;
-    al = `xa${i}`;
-    cum = cum + d[i] - f;
-  }
-  run("ffmpeg", ["-y", ...parts.flatMap((p) => ["-i", p]), "-filter_complex", fc.join(";"), "-map", `[${vl}]`, "-map", `[${al}]`, ...enc, "-movflags", "+faststart", outFile]);
 }
 
 function joinParts(parts, outFile) {
@@ -289,12 +214,49 @@ function joinParts(parts, outFile) {
   }
   const d = parts.map(probe);
   const f = Math.min(f0, Math.min(...d) / 3);
-  const list = S.crossfade.transitions?.length ? S.crossfade.transitions : ["fade"];
+  const fc = [];
+  parts.forEach((_, i) => {
+    fc.push(`[${i}:v]settb=AVTB,fps=30,format=yuv420p[v${i}]`);
+    fc.push(`[${i}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}]`);
+  });
+  let cum = d[0];
+  let vl = "v0";
+  let al = "a0";
+  for (let i = 1; i < parts.length; i++) {
+    fc.push(`[${vl}][v${i}]xfade=transition=fade:duration=${f.toFixed(3)}:offset=${(cum - f).toFixed(3)}[xv${i}]`);
+    fc.push(`[${al}][a${i}]acrossfade=d=${f.toFixed(3)}[xa${i}]`);
+    vl = `xv${i}`;
+    al = `xa${i}`;
+    cum = cum + d[i] - f;
+  }
+  run("ffmpeg", ["-y", ...parts.flatMap((p) => ["-i", p]), "-filter_complex", fc.join(";"), "-map", `[${vl}]`, "-map", `[${al}]`, ...enc, "-movflags", "+faststart", outFile]);
+}
+
+function withPanel(args, panel, ass, aIdx) {
+  const i = args.indexOf("-vf");
+  const vf = args[i + 1];
+  const n = args.slice(0, i).filter((x) => x === "-i").length;
+  const g = `[0:v]${vf}[bg];[${n}:v]scale=${W}:${H},format=rgba[p];[bg][p]overlay=0:0:shortest=1,subtitles=${ass}[v]`;
+  return [...args.slice(0, i), "-loop", "1", "-i", panel, "-filter_complex", g, "-map", "[v]", "-map", `${aIdx}:a`, ...args.slice(i + 2)];
+}
+
+function plainSubs(args, ass) {
+  const i = args.indexOf("-vf");
+  const a = [...args];
+  a[i + 1] = `${a[i + 1]},subtitles=${ass}`;
+  return a;
+}
+
+function encodeCaptioned(makeArgs, panel, ass, aIdx, subOn) {
+  if (!subOn) {
+    run("ffmpeg", makeArgs(false));
+    return;
+  }
   try {
-    joinOnce(parts, outFile, f, d, (i) => list[(i - 1) % list.length]);
+    run("ffmpeg", panel ? withPanel(makeArgs(false), panel, ass, aIdx) : plainSubs(makeArgs(false), ass));
   } catch (e) {
-    console.warn("Varied transitions failed, retrying with plain fades.");
-    joinOnce(parts, outFile, f, d, () => "fade");
+    console.warn("Captions failed for this scene, retrying without them.");
+    run("ffmpeg", makeArgs(false));
   }
 }
 
@@ -316,7 +278,6 @@ async function main() {
   let board = null;
   let panelBottom = null;
   let panelCenter = null;
-
   for (const s of scenes) {
     const out = `${dir}/scene-${s.position}.mp4`;
     const ass = `${dir}/sub-${s.position}.ass`;
@@ -327,7 +288,6 @@ async function main() {
       if (!m) throw new Error(`Scene ${s.position}: audio record not found.`);
       const audio = `${dir}/a-${s.position}.mp3`;
       await download(m.bucket, m.storage_path, audio);
-
       let img = `${dir}/i-${s.position}`;
       let chosen = false;
       if (s.image_path) {
@@ -340,13 +300,12 @@ async function main() {
         if (!board) throw new Error("The xom_teaching_board asset is not registered.");
         img = board;
       }
-
       const dur = probe(audio);
       const subOn = !!S.subtitles.enabled;
       if (subOn) writeAss(ass, text, dur);
-
       const useZoom = S.zoom.enabled && (chosen || S.zoom.onBoard);
       const makeArgs = (withSubs) => {
+        const extra = withSubs ? subFilters(ass) : [];
         if (useZoom) {
           const frames = Math.ceil(dur * 30) + 1;
           const amt = Number(S.zoom.amount);
@@ -357,42 +316,26 @@ async function main() {
             `crop=${W * 2}:${H * 2}`,
             `zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=30`,
             "setsar=1",
+            ...extra,
           ].join(",");
           return ["-y", "-i", img, "-i", audio, "-vf", vf, "-t", String(dur), ...enc, out];
         }
-        return ["-y", "-loop", "1", "-i", img, "-i", audio, "-vf", cover, "-shortest", "-tune", "stillimage", ...enc, out];
+        return ["-y", "-loop", "1", "-i", img, "-i", audio, "-vf", [cover, ...extra].join(","), "-shortest", "-tune", "stillimage", ...enc, out];
       };
-
       if (chosen && subOn) panelCenter = panelCenter ?? (await brandAsset("xom_caption_panel_center"));
-      encodeCaptioned(makeArgs, chosen ? panelCenter : null, ass, 1, subOn, S.subtitles.centerPanelAlpha);
+      if (chosen && subOn && !panelCenter) throw new Error("The xom_caption_panel_center asset is not registered.");
+      encodeCaptioned(makeArgs, chosen ? panelCenter : null, ass, 1, subOn);
     } else {
       const src = `${dir}/v-${s.position}.mp4`;
       await download("exports", s.video_path, src);
       const dur = probe(src);
       const subOn = !!S.subtitles.enabled && !!S.subtitles.onAvatar;
       if (subOn) writeAss(ass, text, dur, 0.868);
-
-      let pushOn = S.pushIn.enabled;
-      const frames = Math.ceil(dur * 30) + 1;
-      const pushVf = `${fit},fps=30,scale=${W * 2}:${H * 2},zoompan=z='1+${S.pushIn.amount}*on/${frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=30,setsar=1`;
-
-      const makeArgs = () => ["-y", "-i", src, "-vf", pushOn ? pushVf : fit, ...enc, out];
-
+      const makeArgs = (withSubs) => ["-y", "-i", src, "-vf", [fit, ...(withSubs ? subFilters(ass) : [])].join(","), ...enc, out];
       if (subOn) panelBottom = panelBottom ?? (await brandAsset("xom_caption_panel_bottom"));
-
-      try {
-        encodeCaptioned(makeArgs, panelBottom, ass, 0, subOn);
-      } catch (e) {
-        if (pushOn) {
-          console.warn(`Push-in failed on scene ${s.position}, retrying without it.`);
-          pushOn = false;
-          encodeCaptioned(makeArgs, panelBottom, ass, 0, subOn);
-        } else {
-          throw e;
-        }
-      }
+      if (subOn && !panelBottom) throw new Error("The xom_caption_panel_bottom asset is not registered.");
+      encodeCaptioned(makeArgs, panelBottom, ass, 0, subOn);
     }
-
     parts.push(out);
   }
 
@@ -412,19 +355,13 @@ async function main() {
   });
   if (r.status !== 0) throw new Error("Upload to R2 failed.");
 
-  await rest(`lessons?id=eq.${E.LESSON_ID}`, {
-    method: "PATCH",
-    body: JSON.stringify({ final_status: "done", final_video_key: key, final_error: null }),
-  });
+  await rest(`lessons?id=eq.${E.LESSON_ID}`, { method: "PATCH", body: JSON.stringify({ final_status: "done", final_video_key: key, final_error: null }) });
 }
 
 main().catch(async (e) => {
   console.error(e.message);
   try {
-    await rest(`lessons?id=eq.${E.LESSON_ID}`, {
-      method: "PATCH",
-      body: JSON.stringify({ final_status: "error", final_error: e.message.slice(0, 500) }),
-    });
+    await rest(`lessons?id=eq.${E.LESSON_ID}`, { method: "PATCH", body: JSON.stringify({ final_status: "error", final_error: e.message.slice(0, 500) }) });
   } catch {}
   process.exit(1);
 });
