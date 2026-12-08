@@ -40,6 +40,7 @@ try {
   console.warn("BUILD_SETTINGS is not valid JSON, using defaults.");
 }
 const S = merge(DEFAULTS, userSettings);
+S.subtitles.enabled = E.SUBTITLES === "on"; // captions off unless SUBTITLES=on
 
 async function rest(path, init = {}) {
   const r = await fetch(`${API}/rest/v1/${path}`, { ...init, headers: { ...hdr, "Content-Type": "application/json", ...(init.headers || {}) } });
